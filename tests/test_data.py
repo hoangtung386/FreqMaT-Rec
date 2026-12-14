@@ -1,5 +1,6 @@
 import gzip
 import json
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -18,7 +19,7 @@ def sandbox(tmp_path, monkeypatch):
 
 
 def read_inter(path):
-    with open(path) as f:
+    with Path(path).open() as f:
         header = f.readline().rstrip("\n")
     return header, pd.read_csv(path, sep="\t", skiprows=1, header=None, names=io.COLUMNS)
 

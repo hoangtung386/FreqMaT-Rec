@@ -17,9 +17,7 @@ module is on by default (about 9.2M parameters on Beauty) and has a switch for i
 ## Setup
 
 ```bash
-uv venv --python 3.10 .venv
-uv pip install --python .venv/bin/python --index-strategy unsafe-best-match \
-  --extra-index-url https://download.pytorch.org/whl/cu130 -e ".[dev]"
+uv sync --locked --extra dev          # exact versions from uv.lock: torch 2.6.0 (CUDA 12.4 wheels, NVIDIA driver >= 550), triton 3.8.0
 .venv/bin/python scripts/prepare_data.py --datasets Beauty Sports_and_Outdoors Toys_and_Games ml-1m
 .venv/bin/pytest -q          
 ```
@@ -35,7 +33,7 @@ uv pip install --python .venv/bin/python --index-strategy unsafe-best-match \
 Re-run it after every `uv sync` / environment rebuild (uv removes packages that are not in `uv.lock`). The script pins the
 commit, keeps torch/triton untouched (`--no-deps`) and removes `tilelang` (MIMO only; its import breaks Mamba-3 SISO here).
 
-This installs Mamba-3 SISO (Triton kernels, no `nvcc` needed). Tested with mamba-ssm 2.3.2.post1 (git commit `e9594ce`), torch 2.14.1+cu130, triton 3.8.0.
+This installs Mamba-3 SISO (Triton kernels, no `nvcc` needed). Tested with mamba-ssm 2.3.2.post1 (git commit `e9594ce`), torch 2.6.0+cu124, triton 3.8.0.
 
 ## Run
 
@@ -59,28 +57,28 @@ Datasets must exist under `data/processed/` first (see [docs/datasets.md](docs/d
 **3. Train one dataset:**
 
 ```bash
-.venv/bin/python scripts/train.py -m FreqMaT -d Amazon_Beauty                       # defaults: 100 epochs, early stopping 10
+.venv/bin/python scripts/train.py -m FreqMaT -d Amazon_Beauty                       # defaults: 30 epochs, early stopping 10
 .venv/bin/python scripts/train.py -m FreqMaT -d Amazon_Beauty -s use_local=false    # ablation switch
 .venv/bin/python scripts/train.py -m SASRec  -d Amazon_Beauty                       # RecBole baseline
 ```
 
-**4. Train every dataset, 100 epochs each** (one fresh process per dataset, so the GPU is emptied and the model
+**4. Train every dataset** (30 epochs at most, early stopping 10) (one fresh process per dataset, so the GPU is emptied and the model
 re-initialised between datasets; an out-of-memory failure is retried once with half the batch size):
 
 ```bash
-nohup .venv/bin/python scripts/run_all.py > run_all.log 2>&1 &                      # all 13, 100 epochs, no early stopping
-.venv/bin/python scripts/run_all.py -d Amazon_Beauty ml-1m --epochs 100 --patience 10   # subset, with early stopping
+nohup .venv/bin/python scripts/run_all.py > run_all.log 2>&1 &                      # all 13 datasets, locked config
+.venv/bin/python scripts/run_all.py -d Amazon_Beauty ml-1m --epochs 30 --patience 10   # subset
 ```
 
 **GPU choice:** training uses physical GPU 1 when the machine has one, otherwise GPU 0 (`src/freqmat/gpu.py`). Force a
 GPU with `FREQMAT_GPU=0 python scripts/run_all.py` or `-s gpu_id=0`. Every run prints `DEVICE ...` at the start.
 
-Summary table: `results/full_100.tsv`. Progress: `tail -f run_all.log`, or `outputs/full_100/<run>/history.csv`.
+Summary table: `results/full.tsv`. Progress: `tail -f run_all.log`, or `outputs/full/<run>/history.csv`.
 
 **5. Plot learning curves for the paper:**
 
 ```bash
-.venv/bin/python scripts/plot_history.py outputs/full_100/* --out figures
+.venv/bin/python scripts/plot_history.py outputs/full/* --out figures
 ```
 
 **6. Ablations and analysis:**
@@ -102,16 +100,16 @@ HR/NDCG/Recall@{5,10}, 5-core. The best epoch is chosen on validation NDCG@10; t
 src/freqmat/
   models/        FreqMaT (RecBole model), FreqMaTLayer, FreqMaTConfig, modules/ (oscillator, frequency, mamba, local, attention, fusion, ffn, graph_fourier)
   data/          raw -> .inter converters (registry), downloads
-  training/      train_and_eval() -> RunResult, HistoryTrainer (history.csv)
-  experiments/   ablation grid runner
-  analysis/      oversmoothing analysis
+  training/      train_and_eval() -> RunResult, HistoryTrainer (history.csv), check_dataset() (speed / memory check)
+  experiments/   run_all (13-dataset run, one process each), ablation grid runner
+  analysis/      oversmoothing analysis, learning-curve plots
 scripts/         thin CLIs: train, run_all, check_data, make_subsets, plot_history, prepare_data, download_raw, run_ablation, analyze_oversmoothing
 configs/         protocol.yaml, model/, dataset/ (per-dataset overrides), ablation/
-tests/           pytest suite (CPU; Mamba-3 tests need CUDA)
+tests/           pytest suite (CPU; Mamba-3 tests need CUDA); model_helpers.py holds the shared fake dataset / config
 data/            raw/<dataset>/ and processed/<Name>/<Name>.inter   (git-ignored)
 outputs/         run artefacts (git-ignored)
-results/         tracked result tables / figures
-docs/            architecture, datasets, experiments, references
+results/         generated result tables / figures (git-ignored)
+docs/            architecture, datasets, experiments, server run, upgrade plan; research/ = design notes (see docs/README.md)
 ```
 
 
@@ -119,7 +117,7 @@ docs/            architecture, datasets, experiments, references
 
 ```bash
 .venv/bin/pytest -q                       # tests (Mamba-3 tests need CUDA and are skipped otherwise)
-.venv/bin/ruff check . && .venv/bin/ruff format src tests scripts
+.venv/bin/ruff check . && .venv/bin/ruff format --check .   # lint (PEP 8 + bugbear, simplify, pathlib, ...) and format
 ```
 
 Conventions: logic lives in `src/freqmat/`, `scripts/` only parse arguments; use `freqmat.paths` instead of

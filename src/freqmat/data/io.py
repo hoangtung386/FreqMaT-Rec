@@ -45,7 +45,7 @@ def save_inter(df: pd.DataFrame, name: str) -> Path:
     out_dir = paths.DATA_PROCESSED / name
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / f"{name}.inter"
-    df = df[COLUMNS].sort_values(["user_id", "timestamp"])
+    df = df[COLUMNS].sort_values(["user_id", "timestamp"], kind="stable")  # ties keep their source order
     with open(out, "w") as f:
         f.write(HEADER + "\n")
         df.to_csv(f, sep="\t", header=False, index=False)

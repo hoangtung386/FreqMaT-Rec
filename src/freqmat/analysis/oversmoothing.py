@@ -111,7 +111,7 @@ def run(checkpoints: dict[str, str], n_seq: int, out_stem: Path) -> dict[str, di
         results[label] = analyse(ckpt, n_seq, device)
         print(label, "cosine per layer:", [round(c, 3) for c in results[label]["cosine"]])
     out_stem.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_stem.with_suffix(".json"), "w") as f:
+    with out_stem.with_suffix(".json").open("w") as f:
         json.dump(results, f)
     plot(results, out_stem.with_suffix(".png"))
     print(f"saved {out_stem}.png / .json")
