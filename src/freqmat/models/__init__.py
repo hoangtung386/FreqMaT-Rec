@@ -1,9 +1,10 @@
 """Model zoo: custom models registered here take precedence over RecBole's built-ins."""
 
 from freqmat.models.config import FreqMaTConfig
+from freqmat.models.freq_baselines import BSARec, FMLPRec
 from freqmat.models.freqmat import FreqMaT
 
-CUSTOM_MODELS = {"FreqMaT": FreqMaT}
+CUSTOM_MODELS = {"FreqMaT": FreqMaT, "FMLPRec": FMLPRec, "BSARec": BSARec}
 
 
 def resolve_model(name: str):
