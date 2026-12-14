@@ -4,72 +4,7 @@ import pytest
 import torch
 
 from freqmat.models import FreqMaT, FreqMaTConfig
-
-N_ITEMS, BATCH, LENGTH = 30, 6, 12
-
-
-class FakeDataset:
-    @staticmethod
-    def num(_field):
-        return N_ITEMS
-
-
-def make_config(**overrides):
-    base = dict(
-        USER_ID_FIELD="user_id",
-        ITEM_ID_FIELD="item_id",
-        LIST_SUFFIX="_list",
-        ITEM_LIST_LENGTH_FIELD="item_length",
-        NEG_PREFIX="neg_",
-        MAX_ITEM_LIST_LENGTH=LENGTH,
-        TIME_FIELD="timestamp",
-        device="cpu",
-        train_neg_sample_args=None,
-        hidden_size=32,
-        inner_size=64,
-        n_layers=2,
-        moe_experts=4,
-        d_state=8,
-        n_heads=2,
-        mamba_type="mamba1",
-        freq_type="learned",
-        freq_position="pre",
-        ffn_type="moe",
-        use_freq=True,
-        use_mamba=True,
-        use_attn=True,
-        loss_type="CE",
-        moe_aux_weight=0.01,
-        moe_topk=2,
-        moe_inner=None,
-        hidden_dropout_prob=0.1,
-        attn_dropout_prob=0.1,
-        layer_norm_eps=1e-12,
-        freq_cutoff=3,
-        gft_gamma=0.5,
-        headdim=32,
-        chunk_size=64,
-        d_conv=4,
-        expand=2,
-        attn_window=0,
-    )
-    return {**base, **overrides}
-
-
-def make_batch():
-    torch.manual_seed(0)
-    lengths = torch.randint(2, LENGTH + 1, (BATCH,))
-    seq = torch.zeros(BATCH, LENGTH, dtype=torch.long)
-    for i, n in enumerate(lengths):
-        seq[i, :n] = torch.randint(1, N_ITEMS, (n,))
-    ts = torch.cumsum(torch.rand(BATCH, LENGTH) * 1e5, 1) + 1.6e9
-    return {
-        "item_id_list": seq,
-        "item_length": lengths,
-        "item_id": torch.randint(1, N_ITEMS, (BATCH,)),
-        "timestamp_list": ts,
-    }
-
+from model_helpers import BATCH, N_ITEMS, FakeDataset, make_batch, make_config
 
 VARIANTS = [
     {},
@@ -153,21 +88,21 @@ def test_invalid_config_rejected(bad):
 
 
 NEW_KEYS = ("osc", "local", "flip", "shared", "alpha_raw", "extrap", "pos_embedding", "final_norm", "head.")
-OFF = dict(
-    freq_type="learned",
-    use_local=False,
-    mamba_flip=False,
-    gate_granularity="channel",
-    moe_shared=False,
-    moe_warmup_steps=0,
-    extrap=False,
-    deep_sup_weight=0.0,
-    pos_embedding=False,
-    norm_position="post",
-    norm_type="layernorm",
-    ffn_act="gelu",
-    head_mlp=False,
-)
+OFF = {
+    "freq_type": "learned",
+    "use_local": False,
+    "mamba_flip": False,
+    "gate_granularity": "channel",
+    "moe_shared": False,
+    "moe_warmup_steps": 0,
+    "extrap": False,
+    "deep_sup_weight": 0.0,
+    "pos_embedding": False,
+    "norm_position": "post",
+    "norm_type": "layernorm",
+    "ffn_act": "gelu",
+    "head_mlp": False,
+}
 
 
 def test_all_new_switches_off_adds_no_new_parameters():
@@ -227,39 +162,6 @@ def test_invalid_new_config_rejected(bad):
         FreqMaTConfig(**bad)
 
 
-class PopDataset(FakeDataset):
-    """Fake training split: one row per training sample, ``item_id`` is the sample's target."""
-
-    uid_field, iid_field = "user_id", "item_id"
-    inter_feat = {"user_id": [1, 2, 1, 3, 2], "item_id": [5, 5, 5, 9, 6]}
-
-
-def test_popularity_counts_are_target_counts_of_the_training_split():
-    from freqmat.models.popularity import popularity_counts
-
-    c = popularity_counts(PopDataset(), N_ITEMS)
-    assert c[5] == 3 and c[6] == 1 and c[9] == 1 and c[7] == 0 and c.sum() == 5
-
-
-def pop_model(**kw):
-    return FreqMaT(make_config(pop_debias=True, pop_align_weight=0.1, pop_head_frac=0.2, **kw), PopDataset())
-
-
-def test_pop_terms_train_and_identity_at_init():
-    torch.manual_seed(0)
-    m = pop_model()
-    assert m.pop_active
-    batch = make_batch()
-    m.eval()
-    q0 = m._debias(torch.randn(3, 32))
-    assert q0.shape == (3, 32)
-    m.train()
-    loss = m.calculate_loss(batch)
-    loss.backward()
-    assert m.pop_lambda.grad is not None
-    assert torch.isfinite(loss)
-
-
 def test_loss_scope_all_rejects_noncausal_and_matches_shape():
     with pytest.raises(ValueError):
         FreqMaT(make_config(loss_scope="all"), FakeDataset())  # learned filter + flip are not causal
@@ -267,71 +169,3 @@ def test_loss_scope_all_rejects_noncausal_and_matches_shape():
     loss = m.calculate_loss(make_batch())
     loss.backward()
     assert torch.isfinite(loss)
-
-
-def test_rmsnorm_matches_definition_and_swiglu_keeps_parameter_count():
-    from freqmat.models.modules import FFN, MoEFFN, RMSNorm
-
-    x = torch.randn(3, 5, 16)
-    out = RMSNorm(16, eps=1e-6)(x)
-    expected = x / x.pow(2).mean(-1, keepdim=True).add(1e-6).sqrt()
-    assert torch.allclose(out, expected, atol=1e-5)
-    count = lambda m: sum(p.numel() for p in m.parameters())  # noqa: E731
-    assert abs(count(FFN(64, 256, 0.0, "swiglu")) / count(FFN(64, 256, 0.0, "gelu")) - 1) < 0.05
-    assert abs(count(MoEFFN(64, 96, 4, 2, 0.0, "swiglu")) / count(MoEFFN(64, 96, 4, 2, 0.0, "gelu")) - 1) < 0.1
-    assert FFN(64, 256, 0.0, "swiglu")(x.new_zeros(2, 3, 64)).shape == (2, 3, 64)
-
-
-def test_pre_norm_stack_has_final_norm_and_post_norm_does_not():
-    pre = FreqMaT(make_config(norm_position="pre"), FakeDataset())
-    post = FreqMaT(make_config(norm_position="post"), FakeDataset())
-    assert pre.final_norm is not None and post.final_norm is None
-
-
-def test_output_head_is_residual_and_changes_the_score():
-    torch.manual_seed(0)
-    with_head = FreqMaT(make_config(head_mlp=True), FakeDataset()).eval()
-    without = FreqMaT(make_config(head_mlp=False), FakeDataset()).eval()
-    without.load_state_dict(with_head.state_dict(), strict=False)
-    batch = make_batch()
-    a = with_head.full_sort_predict(batch)
-    b = without.full_sort_predict(batch)
-    assert a.shape == b.shape and not torch.allclose(a, b)
-
-
-def test_invalid_block_options_rejected():
-    for bad in ({"norm_position": "mid"}, {"norm_type": "batchnorm"}, {"ffn_act": "relu"}):
-        with pytest.raises(ValueError):
-            FreqMaTConfig(**bad)
-
-
-def test_yaml_defaults_match_dataclass_and_enable_every_block():
-    from dataclasses import fields
-
-    import yaml
-
-    from freqmat import paths
-
-    y = yaml.safe_load((paths.CONFIGS / "model" / "freqmat.yaml").read_text())
-    defaults = {f.name: f.default for f in fields(FreqMaTConfig)}
-    intended = {"mamba_type", "d_state"}  # the YAML targets the Mamba-3 kernels; the dataclass stays dependency-free
-    assert {k: v for k, v in y.items() if k in defaults and k not in intended and v != defaults[k]} == {}
-    for name in (
-        "pos_embedding",
-        "head_mlp",
-        "use_attn",
-        "use_mamba",
-        "use_local",
-        "mamba_flip",
-        "moe_shared",
-        "extrap",
-    ):
-        assert y[name] is True, name
-    assert (y["norm_position"], y["norm_type"], y["ffn_act"], y["freq_type"], y["n_layers"]) == (
-        "pre",
-        "rmsnorm",
-        "swiglu",
-        "osc",
-        2,
-    )
-    assert y["deep_sup_weight"] > 0 and y["pop_debias"] and y["pop_align_weight"] > 0

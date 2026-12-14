@@ -34,5 +34,5 @@ class GatedFusion(nn.Module):
             self.last_gate = torch.stack([g.mean(), 1 - g.mean()]).detach()
             return g * branches[0] + (1 - g) * branches[1]
         g = torch.softmax(self.gate(z).view(*z.shape[:-1], self.n, self.per), dim=-2)
-        self.last_gate = g.mean(dim=tuple(range(g.dim() - 2)) + (-1,)).detach()
+        self.last_gate = g.mean(dim=(*range(g.dim() - 2), -1)).detach()
         return sum(g[..., i, :] * branches[i] for i in range(self.n))

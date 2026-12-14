@@ -8,7 +8,7 @@ from recbole.model.loss import BPRLoss
 from freqmat.models.config import FreqMaTConfig
 from freqmat.models.layer import FreqMaTLayer
 from freqmat.models.modules import OutputHead, make_norm, time_graph_basis
-from freqmat.models.popularity import head_mask, popularity_counts
+from freqmat.models.popularity import head_mask, head_tail_alignment, popularity_counts
 
 
 class FreqMaT(SequentialRecommender):
@@ -41,7 +41,7 @@ class FreqMaT(SequentialRecommender):
                 raise ValueError("loss_type=BPR needs train_neg_sample_args (negative sampling) in the config")
             self.loss_fct = BPRLoss()
         else:
-            self.loss_fct = nn.CrossEntropyLoss()
+            self.loss_fct = nn.CrossEntropyLoss(label_smoothing=cfg.label_smoothing)
         if cfg.extrap:
             self.extrap_dt = nn.Parameter(torch.zeros(()))  # 0 -> identity at init
         counts = popularity_counts(dataset, self.n_items) if (cfg.pop_debias or cfg.pop_align_weight) else None
@@ -116,24 +116,6 @@ class FreqMaT(SequentialRecommender):
             x = self.head(x)
         return self._debias(x)
 
-    def _align_loss(self, seq: torch.Tensor) -> torch.Tensor:
-        """Mean squared distance between head and tail item embeddings inside each sequence (users with both kinds)."""
-        emb = self.item_embedding(seq)
-        valid = seq != 0
-        head = (self.pop_head[seq] & valid).to(emb.dtype)
-        tail = (~self.pop_head[seq] & valid).to(emb.dtype)
-        n_head, n_tail = head.sum(1), tail.sum(1)
-        ok = (n_head > 0) & (n_tail > 0)
-        if not ok.any():
-            return emb.sum() * 0.0
-        sq = emb.pow(2).sum(-1)
-        h_mean = (head.unsqueeze(-1) * emb).sum(1) / n_head.clamp_min(1).unsqueeze(-1)
-        t_mean = (tail.unsqueeze(-1) * emb).sum(1) / n_tail.clamp_min(1).unsqueeze(-1)
-        # mean over pairs of ||e_i - e_j||^2 = E||e_i||^2 + E||e_j||^2 - 2 <E e_i, E e_j>
-        pair = (head * sq).sum(1) / n_head.clamp_min(1) + (tail * sq).sum(1) / n_tail.clamp_min(1)
-        pair = pair - 2 * (h_mean * t_mean).sum(-1)
-        return pair[ok].mean()
-
     def forward(self, item_seq, item_seq_len, timestamps=None):
         x = self.hidden_states(item_seq, timestamps)[-1]
         return self._readout(x, item_seq_len, self.cfg.extrap)
@@ -173,7 +155,8 @@ class FreqMaT(SequentialRecommender):
 
     def _add_regularizers(self, rec_loss, states, seq, seq_len, pos):
         if self.pop_active and self.cfg.pop_align_weight:
-            rec_loss = rec_loss + self.cfg.pop_align_weight * self._align_loss(seq)
+            align = head_tail_alignment(self.item_embedding(seq), seq != 0, self.pop_head[seq])
+            rec_loss = rec_loss + self.cfg.pop_align_weight * align
         if self.cfg.deep_sup_active and len(states) > 2:
             inner = states[1:-1]
             weights = self.item_embedding.weight.T

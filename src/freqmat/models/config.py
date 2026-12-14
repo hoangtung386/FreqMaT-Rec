@@ -16,15 +16,15 @@ class FreqMaTConfig:
     """Architecture options. Defaults mirror ``configs/model/freqmat.yaml`` except ``mamba_type``,
     which defaults to the dependency-free ``mamba1`` (the YAML selects ``mamba3``)."""
 
-    hidden_size: int = 256
-    inner_size: int = 1024
-    n_layers: int = 2
+    hidden_size: int = 64
+    inner_size: int = 256
+    n_layers: int = 1
     max_seq_len: int = 50
     hidden_dropout_prob: float = 0.3
     attn_dropout_prob: float = 0.1
     layer_norm_eps: float = 1e-12
     # feed-forward
-    ffn_type: str = "moe"
+    ffn_type: str = "dense"
     moe_experts: int = 8
     moe_topk: int = 2
     moe_inner: int | None = None
@@ -69,12 +69,13 @@ class FreqMaTConfig:
     # output
     head_mlp: bool = True  # residual MLP on the final state before scoring against the item embeddings
     extrap: bool = True
-    deep_sup_weight: float = 0.1
+    deep_sup_weight: float = 0.0
     # training objective
     loss_type: str = "CE"
+    label_smoothing: float = 0.1  # CE label smoothing (0 = off)
     loss_scope: str = "last"  # "last": target at the last item only; "all": every position predicts its next item
     pop_debias: bool = True  # logit query minus lambda * popularity centroid (lambda learned, 0 at init)
-    pop_align_weight: float = 0.05  # pull head-item and tail-item embeddings of one sequence together (0 = off)
+    pop_align_weight: float = 0.0  # pull head-item and tail-item embeddings of one sequence together (0 = off)
     pop_head_frac: float = 0.2  # share of items counted as head
 
     def __post_init__(self) -> None:

@@ -54,7 +54,7 @@ def make_run_dir(experiment: str, model: str, dataset: str, overrides: dict[str,
 @contextlib.contextmanager
 def working_directory(path: Path):
     """Temporarily ``chdir``; RecBole writes ``log/`` and ``log_tensorboard/`` relative to the cwd."""
-    previous = os.getcwd()
+    previous = Path.cwd()
     os.chdir(path)
     try:
         yield

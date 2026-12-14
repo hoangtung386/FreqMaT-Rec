@@ -53,7 +53,7 @@ class OscFilter(nn.Module):
         h = torch.fft.irfft(k / (k - m * w**2 + 1j * c * w), n=2 * self.max_len, dim=0)
         return torch.cat([h[: self.max_len], torch.zeros_like(h[self.max_len :])], dim=0)
 
-    def filter(self, x: torch.Tensor, basis: torch.Tensor | None = None) -> torch.Tensor:  # basis: interface parity
+    def filter(self, x: torch.Tensor, basis: torch.Tensor | None = None) -> torch.Tensor:  # noqa: ARG002 (interface parity)
         length, n = x.shape[1], 2 * self.max_len
         spec = torch.fft.rfft(x.float(), n=n, dim=1) * torch.fft.rfft(self.kernel(), n=n, dim=0)[None]
         low = torch.fft.irfft(spec, n=n, dim=1)[:, :length].to(x.dtype)

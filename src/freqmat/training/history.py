@@ -6,6 +6,7 @@ validation split is logged here; the test split is evaluated once, on the best c
 """
 
 import csv
+import math
 import time
 from pathlib import Path
 
@@ -13,6 +14,20 @@ import torch
 from recbole.trainer import Trainer
 
 LEARNED_SCALARS = ("extrap_dt", "pop_lambda")
+LR_SCHEDULERS = ("none", "cosine", "linear")
+
+
+def lr_factor(step: int, total: int, warmup: int, kind: str, min_ratio: float = 0.0) -> float:
+    """Multiplier of the base learning rate at ``step``: linear warmup, then ``kind`` decay down to ``min_ratio``."""
+    if kind not in LR_SCHEDULERS:
+        raise ValueError(f"lr_scheduler must be one of {LR_SCHEDULERS}, got {kind!r}")
+    if warmup and step < warmup:
+        return (step + 1) / warmup
+    if kind == "none":
+        return 1.0
+    progress = min(1.0, (step - warmup) / max(1, total - warmup))
+    shape = 0.5 * (1 + math.cos(math.pi * progress)) if kind == "cosine" else 1 - progress
+    return min_ratio + (1 - min_ratio) * shape
 
 
 class HistoryTrainer(Trainer):
@@ -24,6 +39,26 @@ class HistoryTrainer(Trainer):
         self.history: list[dict] = []
         self._row: dict = {}
         self._fieldnames: list[str] | None = None
+
+    def fit(self, train_data, *args, **kwargs):
+        """Install the per-step learning-rate schedule (if configured), then train as RecBole does."""
+        kind = self.config["lr_scheduler"] or "none"
+        warmup = int(self.config["warmup_steps"] or 0)
+        if kind != "none" or warmup:
+            total = int(self.config["epochs"]) * max(len(train_data), 1)
+            ratio = float(self.config["min_lr_ratio"] or 0.0)
+            scheduler = torch.optim.lr_scheduler.LambdaLR(
+                self.optimizer, lambda step: lr_factor(step, total, warmup, kind, ratio)
+            )
+            step_optimizer = self.optimizer.step
+
+            def step_and_schedule(*a, **k):
+                out = step_optimizer(*a, **k)
+                scheduler.step()
+                return out
+
+            self.optimizer.step = step_and_schedule
+        return super().fit(train_data, *args, **kwargs)
 
     def _train_epoch(self, train_data, epoch_idx, loss_func=None, show_progress=False):
         start = time.time()
@@ -61,7 +96,7 @@ class HistoryTrainer(Trainer):
         new_file = self._fieldnames is None
         if new_file:
             self._fieldnames = list(row)
-        with open(self.history_path, "a" if not new_file else "w", newline="") as f:
+        with self.history_path.open("w" if new_file else "a", newline="") as f:
             writer = csv.DictWriter(f, fieldnames=self._fieldnames, extrasaction="ignore")
             if new_file:
                 writer.writeheader()

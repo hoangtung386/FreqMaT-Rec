@@ -1,7 +1,7 @@
-hidden_size: 256
-inner_size: 1024
-n_layers: 2
-ffn_type: moe        # moe (default, replaces the FFN) | dense (for ablation)
+hidden_size: 64
+inner_size: 256
+n_layers: 1
+ffn_type: dense      # moe (default, replaces the FFN) | dense (for ablation)
 moe_experts: 8
 moe_topk: 2
 moe_inner: null      # null -> inner_size // moe_experts (param-matched with dense FFN)
@@ -42,8 +42,9 @@ ffn_act: swiglu      # swiglu | gelu (swiglu uses 2/3 of the width: same paramet
 head_mlp: true       # residual MLP on the final state before scoring against the item embeddings
 pos_embedding: true # learned absolute position embedding (SASRec-style)
 extrap: true         # one-step causal extrapolation of the final state
-deep_sup_weight: 0.1 # weight of auxiliary CE on intermediate layers
+deep_sup_weight: 0.0 # weight of auxiliary CE on intermediate layers
 loss_scope: last # last | all (all needs mamba_flip: false and freq_type none/osc: every branch causal)
 pop_debias: true # query minus learned lambda * popularity centroid (lambda = 0 at init)
-pop_align_weight: 0.05 # head-vs-tail item embedding alignment inside a sequence (0 = off)
+pop_align_weight: 0.0 # head-vs-tail item embedding alignment inside a sequence (0 = off)
 pop_head_frac: 0.2 # share of items counted as head
+label_smoothing: 0.1 # CE label smoothing (0 = off)
