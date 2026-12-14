@@ -1,0 +1,18 @@
+# Final ablation on the locked config (protocol.yaml + model/freqmat.yaml): one switch off per variant.
+# Run: python scripts/run_ablation.py --grid configs/ablation/freqmat_final.yaml -d Amazon_Beauty
+dataset: Amazon_Beauty
+epochs: 30
+seeds: [2024]
+variants:
+  full: {}
+  wo_osc: {freq_type: none}          # no frequency filter
+  osc_to_learned: {freq_type: learned}
+  osc_lowpass_only: {osc_hf: false}
+  wo_mamba: {use_mamba: false}
+  wo_attn: {use_attn: false}
+  wo_local: {use_local: false}
+  wo_flip: {mamba_flip: false}
+  wo_extrap: {extrap: false}
+  wo_pop_debias: {pop_debias: false}
+  wo_head_mlp: {head_mlp: false}
+  wo_pos_embedding: {pos_embedding: false}

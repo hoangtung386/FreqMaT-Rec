@@ -1,7 +1,12 @@
+from dataclasses import fields
+
+import pytest
 import torch
 
+from freqmat import paths
 from freqmat.analysis.oversmoothing import singular_spectrum, token_cosine
 from freqmat.experiments.ablation import load_grid, summarise, write_tsv
+from freqmat.models import FreqMaTConfig
 from freqmat.training.runner import make_run_dir
 
 
@@ -9,6 +14,15 @@ def test_shipped_grid_is_well_formed():
     grid = load_grid()
     assert grid["dataset"] and grid["seeds"] and len(grid["variants"]) >= 10
     assert all(isinstance(v, dict) for v in grid["variants"].values())
+
+
+@pytest.mark.parametrize("grid_file", sorted((paths.CONFIGS / "ablation").glob("*.yaml")), ids=lambda p: p.name)
+def test_every_grid_variant_is_a_valid_architecture_config(grid_file):
+    """A typo in a variant would only surface hours into a run: build each variant's config here instead."""
+    known = {f.name for f in fields(FreqMaTConfig)}
+    for name, overrides in load_grid(grid_file)["variants"].items():
+        assert set(overrides) <= known, f"{grid_file.name}:{name} has unknown keys {set(overrides) - known}"
+        FreqMaTConfig(**overrides)
 
 
 def test_summarise_mean_std_and_failures(tmp_path):

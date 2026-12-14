@@ -1,3 +1,8 @@
 # mean history 165 items
 MAX_ITEM_LIST_LENGTH: 200
 train_batch_size: 128 # length-200 sequences: batch 256 does not fit in 10 GB
+# --- tuned (scripts/final_pipeline.py, validation NDCG@10)
+hidden_size: 128
+inner_size: 512
+epochs: 60
+# --- end tuned

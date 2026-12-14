@@ -23,10 +23,15 @@ topk: [5, 10]
 valid_metric: NDCG@10
 train_batch_size: 256
 eval_batch_size: 256
-epochs: 100
+epochs: 30           # also the length of the cosine schedule; early stopping usually ends a run sooner
 stopping_step: 10
-learning_rate: 0.001
-weight_decay: 0.0
+learning_rate: 0.0005
+learner: adamw
+weight_decay: 0.05
+clip_grad_norm: {max_norm: 1.0}
+lr_scheduler: cosine # none | cosine | linear (per training step, after warmup)
+warmup_steps: 500    # linear warmup from 0 to learning_rate
+min_lr_ratio: 0.05   # final lr = learning_rate * min_lr_ratio
 seed: 2024
 reproducibility: true
 loss_type: CE
