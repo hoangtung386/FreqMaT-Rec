@@ -1,15 +1,13 @@
 # Running every dataset on the server
 
-Goal: train FreqMaT on all 13 datasets (100 epochs each) on **GPU 1** of the server. The code picks physical GPU 1 when
+Goal: train FreqMaT on all 13 datasets (at most 30 epochs each, early stopping 10) on **GPU 1** of the server. The code picks physical GPU 1 when
 the machine has one and falls back to GPU 0 otherwise (`src/freqmat/gpu.py`), so nothing has to be edited.
 
 ## 1. Set up (once)
 
 ```bash
 git clone git@github.com:hoangtung386/FreqMaT-Rec.git && cd FreqMaT-Rec
-uv venv --python 3.10 .venv
-uv pip install --python .venv/bin/python --index-strategy unsafe-best-match \
-  --extra-index-url https://download.pytorch.org/whl/cu130 -e ".[dev]"   # match the server's CUDA version
+uv sync --locked --extra dev                                             # torch 2.6.0 (CUDA 12.4 wheels, driver >= 550), triton 3.8.0
 ./scripts/install_mamba.sh                                               # Mamba-3 kernels (needs CUDA)
 nvidia-smi -L                                                            # expect at least two GPUs
 .venv/bin/python -m pytest -q                                            # expect all passed (CUDA tests need a GPU)
@@ -49,18 +47,16 @@ nohup .venv/bin/python scripts/run_all.py > outputs/run_all.log 2>&1 &
 | What | Where |
 |---|---|
 | progress | `tail -f outputs/run_all.log` |
-| table (one row per dataset, status and minutes) | `results/full_100.tsv` |
-| per-epoch curve of each run | `outputs/full_100/<run>/history.csv` |
-| final validation / test metrics of the best epoch | `outputs/full_100/<run>/metrics.json` |
-| best checkpoint | `outputs/full_100/<run>/*.pth` |
-| figures | `.venv/bin/python scripts/plot_history.py outputs/full_100/* --out figures` |
+| table (one row per dataset, status and minutes) | `results/full.tsv` |
+| per-epoch curve of each run | `outputs/full/<run>/history.csv` |
+| final validation / test metrics of the best epoch | `outputs/full/<run>/metrics.json` |
+| best checkpoint | `outputs/full/<run>/*.pth` |
+| figures | `.venv/bin/python scripts/plot_history.py outputs/full/* --out figures` |
 
 The best epoch is chosen on validation NDCG@10. Test is evaluated once on that checkpoint and is never used for selection.
 `outputs/` is git-ignored: copy it back with `rsync`, do not commit it.
 
-Expect roughly 2 to 3 days for all 13 datasets at 100 epochs (ml-1m alone takes about half of that). Earlier runs on the
-development machine reached their best validation score within the first few epochs and then overfit, so
-`run_all.py --patience 10` finishes in a fraction of the time; use it only if that trade-off is accepted.
+Early stopping (patience 10) is the default, so most datasets finish in 10 to 60 minutes; the large ones take a few hours.
 
 ## 5. Rules for whoever runs it
 

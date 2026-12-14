@@ -27,15 +27,15 @@ Artefacts go to `outputs/my_experiment/<timestamp>_FreqMaT_Amazon_Beauty_<hash>/
 - Earlier results under the global temporal 80:10:10 split are kept in `outputs_temporal_80_10_10/` (git-ignored) and
   are not comparable with leave-one-out numbers.
 
-## Full training: 100 epochs on every dataset
+## Full training on every dataset
 ```bash
-.venv/bin/python scripts/run_all.py                          # all 13 datasets, 100 epochs each, no early stopping
-.venv/bin/python scripts/run_all.py -d Amazon_Beauty --epochs 100 --patience 10
+.venv/bin/python scripts/run_all.py                          # all 13 datasets: at most 30 epochs, early stopping 10
+.venv/bin/python scripts/run_all.py -d Amazon_Beauty --epochs 30 --patience 10
 ```
 GPU: physical GPU 1 if the machine has one, otherwise GPU 0 (`FREQMAT_GPU=<id>` or `-s gpu_id=<id>` to force one).
 Each dataset runs in a fresh process, so the GPU is empty and the model is re-initialised before the next one. The best
 checkpoint (validation NDCG@10) is saved at every improvement and evaluated on test at the end. A CUDA out-of-memory
-failure is retried once with half the batch size. Summary: `results/full_100.tsv`.
+failure is retried once with half the batch size. Summary: `results/full.tsv`.
 
 Per run, under `outputs/<experiment>/<timestamp>_<model>_<dataset>_<hash>/`:
 
@@ -48,7 +48,7 @@ Per run, under `outputs/<experiment>/<timestamp>_<model>_<dataset>_<hash>/`:
 | `log/` | RecBole text log (every epoch line, parameter summary) |
 | `log_tensorboard/` | TensorBoard scalars (`Loss/Train`, validation score) |
 
-Learning curves for the paper: `python scripts/plot_history.py outputs/full_100/* --out figures` (PDF and PNG per run).
+Learning curves for the paper: `python scripts/plot_history.py outputs/full/* --out figures` (PDF and PNG per run).
 
 Check memory and speed of a dataset before a long run: `python scripts/check_data.py -d <dataset>`.
 
@@ -71,3 +71,21 @@ Writes `results/oversmoothing.{json,png}`.
 ## Baselines (TODO)
 GRU4Rec, BERT4Rec, FMLP-Rec, BSARec, Mamba4Rec, LRURec: add as modules under `src/freqmat/models/` and register in
 `CUSTOM_MODELS` (`src/freqmat/models/__init__.py`).
+
+## Tuning (how the locked configuration was chosen)
+
+Chosen on **validation** NDCG@10 only, on three development datasets (Amazon_Beauty, Amazon_Video_Games, LastFM_sub),
+with early stopping 10. Test was not used. Baseline: the previous config (hidden 256, 2 layers, MoE, Adam, constant lr 1e-3).
+
+| Config | Changes | Beauty | Video Games | LastFM_sub |
+|---|---|---|---|---|
+| previous | none | 0.0456 | 0.0626 | 0.1549 |
+| A1 | AdamW, wd 0.05, clip 1.0, warmup + cosine, label smoothing 0.1 | 0.0486 | | |
+| A2 | A1, hidden 128, inner 512, deep sup and pop align off | 0.0484 | | |
+| A3 | A2, dropout 0.5, wd 0.1, 30 epochs | 0.0475 | | |
+| A4 | A2, 1 layer, dense FFN, lr 5e-4 | 0.0515 | 0.0644 | 0.1680 |
+| A5 | A4, dropout 0.2 | 0.0511 | 0.0646 | 0.1644 |
+| **A6 (locked)** | A4, hidden 64, inner 256 | **0.0522** | **0.0672** | **0.1736** |
+
+Smaller and simpler was better on every development dataset, and the validation curve no longer collapses after its
+peak. Risk: the large datasets (ml-20m_sub, Gowalla) may want more capacity; check them per dataset.
